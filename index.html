@@ -1,0 +1,549 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CP Plus CCTV Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #080d18;
+  --panel: #111a2b;
+  --panel2: #172238;
+  --text: #eef3ff;
+  --muted: #9eacc5;
+  --green: #20d68a;
+  --red: #ff5268;
+  --blue: #5795ff;
+  --border: #263550;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Arial, sans-serif;
+}
+header {
+  padding: 18px 16px;
+  background: #101a2b;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+header h1 { font-size: 19px; margin: 0; }
+header small { color: var(--muted); }
+main { max-width: 1100px; margin: auto; padding: 16px; }
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-bottom: 16px;
+}
+button {
+  border: 0;
+  border-radius: 9px;
+  padding: 11px 14px;
+  color: white;
+  background: var(--blue);
+  font-weight: bold;
+  cursor: pointer;
+}
+button.secondary { background: #293852; }
+button.danger { background: #9f3044; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.notice {
+  padding: 13px;
+  background: #18243a;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  line-height: 1.5;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 15px;
+}
+.camera {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.camera-head {
+  padding: 13px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.camera-head h2 { font-size: 16px; margin: 0 0 5px; }
+.status { font-size: 12px; color: var(--muted); }
+.status.online { color: var(--green); }
+.status.offline { color: var(--red); }
+.screen {
+  position: relative;
+  background: #000;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+.screen video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: #000;
+}
+.cover {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: #000;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  color: white;
+  z-index: 2;
+  text-align: center;
+}
+.cover.visible { display: flex; }
+.cover strong { font-size: 20px; letter-spacing: 2px; }
+.cover span { color: #9da8ba; font-size: 12px; }
+.camera-actions {
+  padding: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.camera-actions button { font-size: 12px; padding: 9px 11px; }
+.camera-actions .selected { background: #a13a4c; }
+.empty {
+  color: var(--muted);
+  padding: 28px 12px;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+dialog {
+  width: min(92%, 440px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  padding: 20px;
+}
+dialog::backdrop { background: #000b; }
+dialog h2 { margin-top: 0; }
+label {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 13px 0 6px;
+}
+input {
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #091222;
+  color: white;
+  outline: none;
+}
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+.dialog-actions button { flex: 1; }
+footer {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>CP Plus CCTV Dashboard</h1>
+    <small>Home Security Monitor</small>
+  </div>
+  <small id="clock">--:--:--</small>
+</header>
+
+<main>
+  <div class="toolbar">
+    <button id="addBtn">+ Add Camera</button>
+    <button class="secondary" id="muteAllBtn">Mute All</button>
+    <button class="secondary" id="blinkAllBtn">BLINK All</button>
+    <button class="secondary" id="refreshBtn">Reconnect All</button>
+  </div>
+
+  <div class="notice">
+    <strong>Connection information:</strong>
+    This dashboard plays HTTPS HLS streams from a compatible video gateway.
+    It does not connect directly to RTSP cameras. BLINK only hides video on
+    this dashboard. Mute only mutes browser playback.
+  </div>
+
+  <section id="cameraGrid" class="grid"></section>
+  <div id="emptyState" class="empty">
+    No cameras configured. Select “Add Camera” and enter your secure HLS
+    stream address.
+  </div>
+</main>
+
+<dialog id="cameraDialog">
+  <form id="cameraForm">
+    <h2 id="dialogTitle">Add Camera</h2>
+    <input type="hidden" id="cameraId">
+
+    <label for="cameraName">Camera name</label>
+    <input id="cameraName" maxlength="40" placeholder="Front Door" required>
+
+    <label for="streamUrl">Secure HLS stream URL (.m3u8)</label>
+    <input id="streamUrl" type="url" placeholder="https://your-server.example/live/cam1/index.m3u8" required>
+
+    <p class="status">
+      Do not enter your camera password or raw RTSP credentials here.
+      Use a protected HTTPS gateway URL.
+    </p>
+
+    <div class="dialog-actions">
+      <button type="submit">Save Camera</button>
+      <button type="button" class="secondary" id="cancelBtn">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<footer>
+  Private camera dashboard · Use only with cameras you own or are authorized to access.
+</footer>
+
+<script>
+"use strict";
+
+const STORAGE_KEY = "cpplus_dashboard_cameras_v1";
+const grid = document.getElementById("cameraGrid");
+const emptyState = document.getElementById("emptyState");
+const dialog = document.getElementById("cameraDialog");
+const form = document.getElementById("cameraForm");
+
+let cameras = [];
+const players = new Map();
+const states = new Map();
+
+function makeId() {
+  return "cam_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+}
+
+function safeText(value) {
+  return String(value).replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;"
+  })[ch]);
+}
+
+function saveCameras() {
+  // Only names, IDs and gateway URLs are stored. Never store camera passwords.
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(cameras));
+}
+
+function loadCameras() {
+  try {
+    const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    if (Array.isArray(data)) {
+      cameras = data.filter(c =>
+        c && typeof c.id === "string" &&
+        typeof c.name === "string" &&
+        typeof c.url === "string"
+      ).slice(0, 4);
+    }
+  } catch {
+    cameras = [];
+  }
+}
+
+function setStatus(id, message, online = false) {
+  states.set(id, { message, online });
+  const el = document.querySelector(`[data-status="${id}"]`);
+  if (el) {
+    el.textContent = message;
+    el.className = "status " + (online ? "online" : "offline");
+  }
+}
+
+function destroyPlayer(id) {
+  const player = players.get(id);
+  if (player) {
+    try { player.destroy(); } catch {}
+    players.delete(id);
+  }
+}
+
+function validStreamUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ||
+      (url.protocol === "http:" &&
+       ["localhost", "127.0.0.1"].includes(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
+function connectCamera(camera) {
+  destroyPlayer(camera.id);
+
+  const video = document.getElementById("video_" + camera.id);
+  if (!video) return;
+
+  setStatus(camera.id, "Connecting…", false);
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+
+  if (!validStreamUrl(camera.url)) {
+    setStatus(camera.id, "Invalid or insecure stream URL", false);
+    return;
+  }
+
+  video.muted = true;
+
+  video.addEventListener("playing", () => {
+    setStatus(camera.id, "LIVE · Playing", true);
+  });
+
+  video.addEventListener("waiting", () => {
+    setStatus(camera.id, "Buffering…", false);
+  });
+
+  video.addEventListener("error", () => {
+    setStatus(camera.id, "Stream unavailable / connection error", false);
+  });
+
+  if (video.canPlayType("application/vnd.apple.mpegurl")) {
+    video.src = camera.url;
+    video.play().catch(() => {
+      setStatus(camera.id, "Tap Play to start video", false);
+    });
+    return;
+  }
+
+  if (window.Hls && Hls.isSupported()) {
+    const hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: true
+    });
+
+    players.set(camera.id, hls);
+    hls.loadSource(camera.url);
+    hls.attachMedia(video);
+
+    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      video.play().catch(() => {
+        setStatus(camera.id, "Tap Play to start video", false);
+      });
+    });
+
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (data && data.fatal) {
+        setStatus(camera.id, "Stream error · Reconnecting required", false);
+        destroyPlayer(camera.id);
+      }
+    });
+  } else {
+    setStatus(camera.id, "This browser cannot play HLS", false);
+  }
+}
+
+function render() {
+  grid.innerHTML = "";
+  emptyState.style.display = cameras.length ? "none" : "block";
+
+  cameras.forEach(camera => {
+    const card = document.createElement("article");
+    card.className = "camera";
+
+    card.innerHTML = `
+      <div class="camera-head">
+        <div>
+          <h2>${safeText(camera.name)}</h2>
+          <div class="status offline" data-status="${camera.id}">Not connected</div>
+        </div>
+        <button class="secondary edit-btn" data-id="${camera.id}">Edit</button>
+      </div>
+
+      <div class="screen">
+        <video id="video_${camera.id}" playsinline controls></video>
+        <div class="cover" id="cover_${camera.id}">
+          <strong>NO SIGNAL</strong>
+          <span>Video hidden on this dashboard</span>
+        </div>
+      </div>
+
+      <div class="camera-actions">
+        <button class="secondary play-btn" data-id="${camera.id}">Play</button>
+        <button class="secondary mute-btn" data-id="${camera.id}">Mute</button>
+        <button class="secondary blink-btn" data-id="${camera.id}">BLINK</button>
+        <button class="secondary reconnect-btn" data-id="${camera.id}">Reconnect</button>
+        <button class="danger delete-btn" data-id="${camera.id}">Delete</button>
+      </div>
+    `;
+
+    grid.appendChild(card);
+    connectCamera(camera);
+  });
+}
+
+function openAddDialog() {
+  if (cameras.length >= 4) {
+    alert("Maximum 4 cameras are supported.");
+    return;
+  }
+
+  form.reset();
+  document.getElementById("cameraId").value = "";
+  document.getElementById("dialogTitle").textContent = "Add Camera";
+  dialog.showModal();
+}
+
+function openEditDialog(id) {
+  const camera = cameras.find(c => c.id === id);
+  if (!camera) return;
+
+  document.getElementById("cameraId").value = camera.id;
+  document.getElementById("cameraName").value = camera.name;
+  document.getElementById("streamUrl").value = camera.url;
+  document.getElementById("dialogTitle").textContent = "Edit Camera";
+  dialog.showModal();
+}
+
+form.addEventListener("submit", event => {
+  event.preventDefault();
+
+  const id = document.getElementById("cameraId").value;
+  const name = document.getElementById("cameraName").value.trim();
+  const url = document.getElementById("streamUrl").value.trim();
+
+  if (!name || !url) return;
+
+  if (!validStreamUrl(url)) {
+    alert("Please enter a valid HTTPS HLS stream URL.");
+    return;
+  }
+
+  if (id) {
+    const camera = cameras.find(c => c.id === id);
+    if (camera) {
+      camera.name = name;
+      camera.url = url;
+    }
+  } else {
+    if (cameras.length >= 4) {
+      alert("Maximum 4 cameras are supported.");
+      return;
+    }
+    cameras.push({ id: makeId(), name, url });
+  }
+
+  saveCameras();
+  dialog.close();
+  render();
+});
+
+document.getElementById("addBtn").addEventListener("click", openAddDialog);
+document.getElementById("cancelBtn").addEventListener("click", () => dialog.close());
+
+grid.addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button) return;
+
+  const id = button.dataset.id;
+  const camera = cameras.find(c => c.id === id);
+  if (!camera) return;
+
+  const video = document.getElementById("video_" + id);
+  const cover = document.getElementById("cover_" + id);
+
+  if (button.classList.contains("edit-btn")) {
+    openEditDialog(id);
+  }
+
+  if (button.classList.contains("play-btn")) {
+    video.play().catch(() => setStatus(id, "Playback blocked · Tap video Play", false));
+  }
+
+  if (button.classList.contains("mute-btn")) {
+    video.muted = !video.muted;
+    button.textContent = video.muted ? "Unmute" : "Mute";
+  }
+
+  if (button.classList.contains("blink-btn")) {
+    cover.classList.toggle("visible");
+    button.classList.toggle("selected", cover.classList.contains("visible"));
+    button.textContent = cover.classList.contains("visible") ? "Show Video" : "BLINK";
+  }
+
+  if (button.classList.contains("reconnect-btn")) {
+    connectCamera(camera);
+  }
+
+  if (button.classList.contains("delete-btn")) {
+    if (confirm("Delete " + camera.name + "?")) {
+      destroyPlayer(id);
+      cameras = cameras.filter(c => c.id !== id);
+      saveCameras();
+      render();
+    }
+  }
+});
+
+document.getElementById("muteAllBtn").addEventListener("click", () => {
+  const videos = [...document.querySelectorAll("video")];
+  const shouldMute = videos.some(v => !v.muted);
+  videos.forEach(v => v.muted = shouldMute);
+  document.getElementById("muteAllBtn").textContent =
+    shouldMute ? "Unmute All" : "Mute All";
+  document.querySelectorAll(".mute-btn").forEach(b => {
+    b.textContent = shouldMute ? "Unmute" : "Mute";
+  });
+});
+
+document.getElementById("blinkAllBtn").addEventListener("click", () => {
+  const covers = [...document.querySelectorAll(".cover")];
+  const shouldShow = covers.some(c => !c.classList.contains("visible"));
+
+  covers.forEach(c => c.classList.toggle("visible", shouldShow));
+  document.querySelectorAll(".blink-btn").forEach(b => {
+    b.classList.toggle("selected", shouldShow);
+    b.textContent = shouldShow ? "Show Video" : "BLINK";
+  });
+});
+
+document.getElementById("refreshBtn").addEventListener("click", () => {
+  cameras.forEach(connectCamera);
+});
+
+function updateClock() {
+  document.getElementById("clock").textContent =
+    new Date().toLocaleString();
+}
+
+loadCameras();
+render();
+updateClock();
+setInterval(updateClock, 1000);
+</script>
+</body>
+</html>
