@@ -1,0 +1,33 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CP Plus CCTV Control Center</title><script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101722;color:#eef3fa;font-family:Arial,sans-serif}
+header{padding:17px 4%;background:#1b2b40;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}h1{font-size:20px;margin:0}main{max-width:1200px;margin:auto;padding:15px}
+.note{padding:13px;background:#392e1b;border:1px solid #a77b2c;border-radius:9px;line-height:1.5;margin-bottom:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.card,.panel{background:#1a2738;border:1px solid #30435a;border-radius:10px;padding:13px}
+.card h2{font-size:16px}.screen{height:190px;background:#000;position:relative;border-radius:8px;overflow:hidden}video{width:100%;height:100%;object-fit:contain;background:#000}
+.black{position:absolute;inset:0;background:#000;display:none;align-items:center;justify-content:center;flex-direction:column;z-index:2}.black b{font-size:22px;letter-spacing:2px}.black small{color:#aaa;margin-top:7px}
+.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}button{padding:9px 11px;border:0;border-radius:7px;background:#2769ad;color:white;cursor:pointer}button.alt{background:#46566b}
+.state{font-size:12px;color:#b6c7da;margin-top:9px}.panel{margin-top:15px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+</style></head><body>
+<header><h1>📹 CP Plus CCTV Control Center</h1><span id="clock"></span></header>
+<main><div class="note"><b>Privacy:</b> Black Screen covers this dashboard. Enabling it also creates a separate black-only silent video archive in <code>privacy-recordings/</code>. Original NVR recording is not changed.</div>
+<div id="grid" class="grid"></div><section class="panel"><h3>System status</h3><pre id="health">Loading…</pre></section><section class="panel"><h3>Activity log</h3><pre id="audit">Loading…</pre></section></main>
+<script>
+const grid=document.getElementById("grid"),players={},state={};
+async function api(url,opts={}){const r=await fetch(url,{headers:{"Content-Type":"application/json"},...opts});if(!r.ok)throw Error("HTTP "+r.status);return r.json();}
+function card(c){
+ state[c.id]={privacy:false,muted:true};
+ const e=document.createElement("article");e.className="card";
+ e.innerHTML=`<h2>${c.name}</h2><div class="screen"><video id="${c.id}-v" autoplay muted playsinline controls></video><div class="black" id="${c.id}-b"><b>BLACK SCREEN</b><small>Privacy display active · black archive active</small></div></div><div class="actions"><button id="${c.id}-p">Enable Privacy</button><button class="alt" id="${c.id}-m">Unmute</button><button class="alt" id="${c.id}-r">Reconnect</button></div><div class="state" id="${c.id}-s">${c.configured?"Connecting…":"RTSP URL not configured"}</div>`;
+ grid.appendChild(e);const v=document.getElementById(c.id+"-v"),src=c.playlist;
+ if(window.Hls&&Hls.isSupported()){const h=new Hls();players[c.id]=h;h.loadSource(src);h.attachMedia(v);h.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{}));h.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)document.getElementById(c.id+"-s").textContent="Stream error: "+d.type;});}
+ else if(v.canPlayType("application/vnd.apple.mpegurl"))v.src=src;
+ document.getElementById(c.id+"-p").onclick=()=>privacyToggle(c.id);
+ document.getElementById(c.id+"-m").onclick=()=>{v.muted=!v.muted;state[c.id].muted=v.muted;document.getElementById(c.id+"-m").textContent=v.muted?"Unmute":"Mute";};
+ document.getElementById(c.id+"-r").onclick=async()=>{try{await api("/api/restart",{method:"POST",body:JSON.stringify({camera:c.id})});if(players[c.id])players[c.id].startLoad();}catch(err){alert(err.message);}};
+}
+async function privacyToggle(id){const next=!state[id].privacy,btn=document.getElementById(id+"-p");btn.disabled=true;try{await api("/api/privacy",{method:"POST",body:JSON.stringify({camera:id,enabled:next})});state[id].privacy=next;document.getElementById(id+"-b").style.display=next?"flex":"none";btn.textContent=next?"Disable Privacy":"Enable Privacy";document.getElementById(id+"-s").textContent=next?"Privacy ON · separate black archive running":"Privacy OFF · black archive stopped";}catch(e){alert("Privacy action failed: "+e.message);}finally{btn.disabled=false;}}
+async function refresh(){try{const s=await api("/api/status");if(!grid.children.length)s.cameras.forEach(card);document.getElementById("health").textContent=JSON.stringify(s,null,2);const a=await api("/api/audit");document.getElementById("audit").textContent=a.slice(-15).map(x=>`${x.time} | ${x.event} | ${JSON.stringify(x.details)}`).join("\n")||"No events";}catch(e){document.getElementById("health").textContent="Server error: "+e.message;}}
+setInterval(()=>document.getElementById("clock").textContent=new Date().toLocaleString(),1000);refresh();setInterval(refresh,15000);
+</script></body></html>
